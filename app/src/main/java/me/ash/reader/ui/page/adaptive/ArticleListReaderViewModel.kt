@@ -216,18 +216,13 @@ constructor(
     }
 
     fun sync() {
-        diffMapHolder.commitDiffsToDb()
-        viewModelScope.launch {
-            _isSyncingFlow.value = true
-            val isSyncing = syncWorkerStatusFlow.value
-            if (!isSyncing) {
-                delay(1000L)
-                if (syncWorkerStatusFlow.value == false) {
-                    _isSyncingFlow.value = false
-                }
-            }
-        }
         applicationScope.launch(ioDispatcher) {
+            // Ensure local read status is persisted before the sync worker reads/writes articles.
+            runCatching { diffMapHolder.commitDiffs() }
+                .onFailure {
+                    Timber.e(it, "Failed to commit read status before sync")
+                    return@launch
+                }
             val filterState = filterStateUseCase.filterStateFlow.value
             val service = rssService.get()
             when (service) {
@@ -244,6 +239,16 @@ constructor(
                     )
 
                 else -> service.doSyncOneTime()
+            }
+        }
+        viewModelScope.launch {
+            _isSyncingFlow.value = true
+            val isSyncing = syncWorkerStatusFlow.value
+            if (!isSyncing) {
+                delay(1000L)
+                if (syncWorkerStatusFlow.value == false) {
+                    _isSyncingFlow.value = false
+                }
             }
         }
     }
@@ -280,23 +285,18 @@ constructor(
         viewModelScope.launch {
             val snapshotList = articleListUseCase.itemSnapshotList
 
-            val itemByIndex =
-                listIndex?.let { snapshotList.getOrNull(it) as? ArticleFlowItem.Article }
-
-            val itemFromList =
-                if (itemByIndex != null && itemByIndex.articleWithFeed.article.id != articleId) {
-                    itemByIndex
-                } else {
-                    snapshotList.find { item ->
+            // listIndex 只是打开那一刻的位置提示。列表会在后台同步插入新文章、
+            // 已读落库后前移，索引可能已指向另一篇文章；因此只在 id 对得上时才用它，
+            // 否则按 articleId 查找，避免把用户没打开过的文章标为已读。
+            val item =
+                (listIndex?.let { snapshotList.getOrNull(it) as? ArticleFlowItem.Article }
+                    ?.takeIf { it.articleWithFeed.article.id == articleId }
+                    ?: snapshotList.find { item ->
                         item is ArticleFlowItem.Article &&
                             item.articleWithFeed.article.id == articleId
-                    } as? ArticleFlowItem.Article
-                }
-
-            val item =
-                itemByIndex?.articleWithFeed
-                    ?: (itemFromList?.articleWithFeed
-                        ?: rssService.get().findArticleById(articleId)!!)
+                    } as? ArticleFlowItem.Article)
+                    ?.articleWithFeed
+                    ?: rssService.get().findArticleById(articleId)!!
 
             if (diffMapHolder.checkIfUnread(item)) {
                 diffMapHolder.updateDiff(item, isUnread = false)

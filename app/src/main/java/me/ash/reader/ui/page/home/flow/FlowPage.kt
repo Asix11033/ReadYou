@@ -84,6 +84,7 @@ import me.ash.reader.infrastructure.preference.LocalFlowTopBarTonalElevation
 import me.ash.reader.infrastructure.preference.LocalMarkAsReadOnScroll
 import me.ash.reader.infrastructure.preference.LocalOpenLink
 import me.ash.reader.infrastructure.preference.LocalOpenLinkSpecificBrowser
+import me.ash.reader.infrastructure.preference.LocalPageTransition
 import me.ash.reader.infrastructure.preference.LocalSettings
 import me.ash.reader.infrastructure.preference.LocalSharedContent
 import me.ash.reader.infrastructure.preference.LocalSortUnreadArticles
@@ -98,9 +99,8 @@ import me.ash.reader.ui.component.scrollbar.drawVerticalScrollIndicator
 import me.ash.reader.ui.component.scrollbar.scrollIndicator
 import me.ash.reader.ui.ext.collectAsStateValue
 import me.ash.reader.ui.ext.openURL
-import me.ash.reader.ui.motion.Direction
-import me.ash.reader.ui.motion.sharedXAxisTransitionSlow
-import me.ash.reader.ui.motion.sharedYAxisTransitionExpressive
+import me.ash.reader.ui.motion.PageMotionDirection
+import me.ash.reader.ui.motion.flowPageMotion
 import me.ash.reader.ui.page.adaptive.ArticleListReaderViewModel
 import me.ash.reader.ui.page.home.reading.PullToLoadDefaults
 import me.ash.reader.ui.page.home.reading.PullToLoadDefaults.ContentOffsetMultiple
@@ -133,6 +133,7 @@ fun FlowPage(
     val sharedContent = LocalSharedContent.current
     val markAsReadOnScroll = LocalMarkAsReadOnScroll.current.value
     val context = LocalContext.current
+    val pageTransition = LocalPageTransition.current
 
     val openLink = LocalOpenLink.current
     val openLinkSpecificBrowser = LocalOpenLinkSpecificBrowser.current
@@ -515,12 +516,12 @@ fun FlowPage(
                         )
                     }
                 }
-                val contentTransitionVertical =
-                    sharedYAxisTransitionExpressive(direction = Direction.Forward)
-                val contentTransitionBackward =
-                    sharedXAxisTransitionSlow(direction = Direction.Backward)
                 val contentTransitionForward =
-                    sharedXAxisTransitionSlow(direction = Direction.Forward)
+                    pageTransition.flowPageMotion(PageMotionDirection.Forward)
+                val contentTransitionBackward =
+                    pageTransition.flowPageMotion(PageMotionDirection.Backward)
+                val contentTransitionVertical =
+                    pageTransition.flowPageMotion(PageMotionDirection.Upward)
                 AnimatedContent(
                     targetState = flowUiState,
                     contentKey = { it.pagerData.filterState.copy(searchContent = null) },
@@ -528,17 +529,15 @@ fun FlowPage(
                         val targetFilter = targetState.pagerData.filterState
                         val initialFilter = initialState.pagerData.filterState
 
-                        if (targetFilter.filter.index > initialFilter.filter.index) {
-                            contentTransitionForward
-                        } else if (targetFilter.filter.index < initialFilter.filter.index) {
-                            contentTransitionBackward
-                        } else if (
+                        when {
+                            targetFilter.filter.index > initialFilter.filter.index ->
+                                contentTransitionForward
+                            targetFilter.filter.index < initialFilter.filter.index ->
+                                contentTransitionBackward
                             targetFilter.group != initialFilter.group ||
-                                targetFilter.feed != initialFilter.feed
-                        ) {
-                            contentTransitionVertical
-                        } else {
-                            EnterTransition.None togetherWith ExitTransition.None
+                                targetFilter.feed != initialFilter.feed ->
+                                contentTransitionVertical
+                            else -> EnterTransition.None togetherWith ExitTransition.None
                         }
                     },
                 ) { flowUiState ->
@@ -546,8 +545,26 @@ fun FlowPage(
                     val filterState = flowUiState.pagerData.filterState
                     val pagingItems = pager.collectAsLazyPagingItems().also { pagingItems = it }
 
+                    // 记录本列表实例中真正进入过视口的文章。
+                    // 列表位置是按索引保存/恢复的：后台同步在顶部插入新文章、或已读文章落库后
+                    // 列表前移，都会让「第一个可见文章之上」多出用户从没看过的文章。
+                    // 只允许标记实际显示过的文章，位置恢复本身不算「看过」。
+                    val seenArticleIds = remember(pager) { mutableSetOf<String>() }
+
+                    LaunchedEffect(pager) {
+                        snapshotFlow { listState.layoutInfo.visibleItemsInfo }.collect { visible ->
+                            visible.forEach { info ->
+                                if (info.contentType == CONTENT_TYPE_ARTICLE) {
+                                    (info.key as? String)?.let { seenArticleIds.add(it) }
+                                }
+                            }
+                        }
+                    }
+
                     if (markAsReadOnScroll && filterState.filter.isUnread()) {
-                        LaunchedEffect(listState.isScrollInProgress) {
+                        // pager 也要作为 key：切换筛选会重建 seenArticleIds，
+                        // 否则本协程仍持有旧集合。
+                        LaunchedEffect(pager, listState.isScrollInProgress) {
                             if (!listState.isScrollInProgress) {
                                 val firstItemKey =
                                     listState.layoutInfo.visibleItemsInfo
@@ -563,7 +580,13 @@ fun FlowPage(
                                                 found = true
                                                 break
                                             }
-                                            items.add(it.articleWithFeed)
+                                            if (
+                                                seenArticleIds.contains(
+                                                    it.articleWithFeed.article.id
+                                                )
+                                            ) {
+                                                items.add(it.articleWithFeed)
+                                            }
                                         }
                                     }
                                 }
