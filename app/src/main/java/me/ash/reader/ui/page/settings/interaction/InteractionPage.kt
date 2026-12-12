@@ -31,12 +31,14 @@ import me.ash.reader.infrastructure.preference.LocalInitialPage
 import me.ash.reader.infrastructure.preference.LocalMarkAsReadOnScroll
 import me.ash.reader.infrastructure.preference.LocalOpenLink
 import me.ash.reader.infrastructure.preference.LocalOpenLinkSpecificBrowser
+import me.ash.reader.infrastructure.preference.LocalPageTransition
 import me.ash.reader.infrastructure.preference.LocalPullToSwitchArticle
 import me.ash.reader.infrastructure.preference.LocalReadingRememberPosition
 import me.ash.reader.infrastructure.preference.LocalSettings
 import me.ash.reader.infrastructure.preference.LocalSharedContent
 import me.ash.reader.infrastructure.preference.LocalSortUnreadArticles
 import me.ash.reader.infrastructure.preference.OpenLinkPreference
+import me.ash.reader.infrastructure.preference.PageTransitionPreference
 import me.ash.reader.infrastructure.preference.PullToLoadNextFeedPreference
 import me.ash.reader.infrastructure.preference.SharedContentPreference
 import me.ash.reader.infrastructure.preference.SortUnreadArticlesPreference
@@ -70,6 +72,7 @@ fun InteractionPage(
     val openLinkSpecificBrowser = LocalOpenLinkSpecificBrowser.current
     val sharedContent = LocalSharedContent.current
     val rememberReadingPosition = LocalReadingRememberPosition.current
+    val pageTransition = LocalPageTransition.current
     val settings = LocalSettings.current
     val pullToSwitchFeed = settings.pullToSwitchFeed
 
@@ -86,6 +89,7 @@ fun InteractionPage(
     var sharedContentDialogVisible by remember { mutableStateOf(false) }
     var showSortUnreadArticlesDialog by remember { mutableStateOf(false) }
     var showPullToLoadDialog by remember { mutableStateOf(false) }
+    var pageTransitionDialogVisible by remember { mutableStateOf(false) }
 
     RYScaffold(
         containerColor = MaterialTheme.colorScheme.surface onLight MaterialTheme.colorScheme.inverseOnSurface,
@@ -104,6 +108,17 @@ fun InteractionPage(
                     Spacer(modifier = Modifier.height(16.dp))
                 }
                 item {
+                    Subtitle(
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                        text = stringResource(R.string.page_transition),
+                    )
+                    SettingItem(
+                        title = pageTransition.description(),
+                        desc = stringResource(R.string.page_transition_desc),
+                        onClick = { pageTransitionDialogVisible = true },
+                    ) {}
+                    Spacer(modifier = Modifier.height(24.dp))
+
                     Subtitle(
                         modifier = Modifier.padding(horizontal = 24.dp),
                         text = stringResource(R.string.on_start),
@@ -254,6 +269,21 @@ fun InteractionPage(
             }
         }
     )
+
+    RadioDialog(
+        visible = pageTransitionDialogVisible,
+        title = stringResource(R.string.page_transition),
+        options = PageTransitionPreference.values.map {
+            RadioDialogOption(
+                text = it.description(),
+                selected = it == pageTransition,
+            ) {
+                it.put(context, scope)
+            }
+        },
+    ) {
+        pageTransitionDialogVisible = false
+    }
 
     RadioDialog(
         visible = initialPageDialogVisible,

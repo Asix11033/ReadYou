@@ -394,4 +394,12 @@
     <string name="back_to_reading">Back to reading</string>
     <string name="back_to_reading_label">Back to “%1$s”</string>
     <string name="reading_returned">Returned to reading position</string>
+    <string name="page_transition">Page transition</string>
+    <string name="page_transition_desc">Choose how pages move when switching views</string>
+    <string name="page_transition_shared_axis">Shared axis (current)</string>
+    <string name="page_transition_expressive">Expressive slide</string>
+    <string name="page_transition_vertical">Vertical shared axis</string>
+    <string name="page_transition_fade_through">Fade through</string>
+    <string name="page_transition_fade">Fade</string>
+    <string name="page_transition_none">None</string>
 </resources>

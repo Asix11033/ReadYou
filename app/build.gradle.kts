@@ -34,6 +34,7 @@ if (releaseKeyPropsFile.exists()) {
 } else if (debugKeyPropsFile.exists()) {
     keyProps.load(FileInputStream(debugKeyPropsFile))
 }
+val hasReleaseSigning = keyProps.containsKey("storeFile")
 
 android {
     compileSdk = 36
@@ -71,12 +72,14 @@ android {
             applicationIdSuffix = ".google.play"
         }
     }
-    signingConfigs {
-        create("release") {
-            keyAlias = keyProps["keyAlias"] as String?
-            keyPassword = keyProps["keyPassword"] as String?
-            storeFile = keyProps["storeFile"]?.let { file(it as String) }
-            storePassword = keyProps["storePassword"] as String?
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                keyAlias = keyProps["keyAlias"] as String?
+                keyPassword = keyProps["keyPassword"] as String?
+                storeFile = keyProps["storeFile"]?.let { file(it as String) }
+                storePassword = keyProps["storePassword"] as String?
+            }
         }
     }
     lint { disable.addAll(listOf("MissingTranslation", "ExtraTranslation")) }
@@ -88,9 +91,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.getByName("release")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
-        all { signingConfig = signingConfigs.getByName("release") }
     }
     applicationVariants.all {
         outputs.all {

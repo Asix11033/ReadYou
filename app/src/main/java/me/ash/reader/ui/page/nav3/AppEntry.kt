@@ -2,7 +2,6 @@ package me.ash.reader.ui.page.nav3
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -24,8 +23,9 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import kotlinx.coroutines.delay
-import me.ash.reader.ui.motion.materialSharedAxisXIn
-import me.ash.reader.ui.motion.materialSharedAxisXOut
+import me.ash.reader.infrastructure.preference.LocalPageTransition
+import me.ash.reader.ui.motion.PageMotionDirection
+import me.ash.reader.ui.motion.pageMotion
 import me.ash.reader.ui.page.adaptive.ArticleData
 import me.ash.reader.ui.page.adaptive.ArticleListReaderPage
 import me.ash.reader.ui.page.adaptive.ArticleListReaderViewModel
@@ -54,8 +54,6 @@ import me.ash.reader.ui.page.settings.tips.TipsAndSupportPage
 import me.ash.reader.ui.page.settings.troubleshooting.TroubleshootingPage
 import me.ash.reader.ui.page.startup.StartupPage
 
-private const val INITIAL_OFFSET_FACTOR = 0.10f
-
 @OptIn(
     ExperimentalSharedTransitionApi::class,
     ExperimentalMaterial3AdaptiveApi::class,
@@ -64,6 +62,7 @@ private const val INITIAL_OFFSET_FACTOR = 0.10f
 @Composable
 fun AppEntry(backStack: NavBackStack<NavKey>) {
     val subscribeViewModel = hiltViewModel<SubscribeViewModel>()
+    val pageTransition = LocalPageTransition.current
 
     val onBack: () -> Unit = {
         if (backStack.size == 1) backStack[0] = Route.Feeds else backStack.removeLastOrNull()
@@ -87,24 +86,13 @@ fun AppEntry(backStack: NavBackStack<NavKey>) {
                     rememberViewModelStoreNavEntryDecorator(),
                 ),
             transitionSpec = {
-                materialSharedAxisXIn(
-                    initialOffsetX = { (it * INITIAL_OFFSET_FACTOR).toInt() }
-                ) togetherWith
-                    materialSharedAxisXOut(
-                        targetOffsetX = { -(it * INITIAL_OFFSET_FACTOR).toInt() }
-                    )
+                pageTransition.pageMotion(PageMotionDirection.Forward)
             },
             popTransitionSpec = {
-                materialSharedAxisXIn(
-                    initialOffsetX = { -(it * INITIAL_OFFSET_FACTOR).toInt() }
-                ) togetherWith
-                    materialSharedAxisXOut(targetOffsetX = { (it * INITIAL_OFFSET_FACTOR).toInt() })
+                pageTransition.pageMotion(PageMotionDirection.Backward)
             },
-            predictivePopTransitionSpec = {
-                materialSharedAxisXIn(
-                    initialOffsetX = { -(it * INITIAL_OFFSET_FACTOR).toInt() }
-                ) togetherWith
-                    materialSharedAxisXOut(targetOffsetX = { (it * INITIAL_OFFSET_FACTOR).toInt() })
+            predictivePopTransitionSpec = { _ ->
+                pageTransition.pageMotion(PageMotionDirection.Backward)
             },
             onBack = { backStack.removeLastOrNull() },
             entryProvider = { key ->

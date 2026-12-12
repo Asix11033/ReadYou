@@ -53,6 +53,7 @@ import kotlinx.coroutines.withContext
 import me.ash.reader.R
 import me.ash.reader.domain.model.article.ReadingPosition
 import me.ash.reader.infrastructure.android.TextToSpeechManager
+import me.ash.reader.infrastructure.preference.LocalPageTransition
 import me.ash.reader.infrastructure.preference.LocalPullToSwitchArticle
 import me.ash.reader.infrastructure.preference.LocalReadingAutoHideToolbar
 import me.ash.reader.infrastructure.preference.LocalReadingBoldCharacters
@@ -63,13 +64,48 @@ import me.ash.reader.infrastructure.preference.ReadingRendererPreference
 import me.ash.reader.infrastructure.preference.not
 import me.ash.reader.ui.ext.collectAsStateValue
 import me.ash.reader.ui.ext.showToast
+import me.ash.reader.ui.motion.PageMotionDirection
+import me.ash.reader.ui.motion.pageMotion
 import me.ash.reader.ui.page.adaptive.ArticleListReaderViewModel
 import me.ash.reader.ui.page.adaptive.NavigationAction
 import me.ash.reader.ui.page.adaptive.ReaderState
 import me.ash.reader.ui.page.home.reading.tts.TtsButton
 
-private const val UPWARD = 1
-private const val DOWNWARD = -1
+private const val CONTENT_LOAD_OFFSET_FACTOR = 0.20f
+private const val CONTENT_LOAD_EXIT_DURATION = 100
+
+private fun contentLoadTransition(direction: Int) =
+    (slideInVertically(
+        initialOffsetY = { (it * CONTENT_LOAD_OFFSET_FACTOR * direction).toInt() },
+        animationSpec =
+            spring(
+                dampingRatio = .9f,
+                stiffness = Spring.StiffnessLow,
+                visibilityThreshold = IntOffset.VisibilityThreshold,
+            ),
+    ) +
+        fadeIn(
+            tween(
+                delayMillis = CONTENT_LOAD_EXIT_DURATION,
+                durationMillis = CONTENT_LOAD_EXIT_DURATION * 2,
+                easing = LinearOutSlowInEasing,
+            )
+        )) togetherWith
+        (slideOutVertically(
+            targetOffsetY = { (it * -CONTENT_LOAD_OFFSET_FACTOR * direction).toInt() },
+            animationSpec =
+                spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessLow,
+                    visibilityThreshold = IntOffset.VisibilityThreshold,
+                ),
+        ) +
+            fadeOut(
+                tween(
+                    durationMillis = CONTENT_LOAD_EXIT_DURATION,
+                    easing = FastOutLinearInEasing,
+                )
+            ))
 
 /** 阅读位置捕获的去抖时长：滚动停止约 0.8s 后才落盘，避免高频写库。 */
 private const val POSITION_CAPTURE_DEBOUNCE_MS = 800L
@@ -149,6 +185,7 @@ fun ReadingPage(
     val context = LocalContext.current
     val hapticFeedback = LocalHapticFeedback.current
     val isPullToSwitchArticleEnabled = LocalPullToSwitchArticle.current.value
+    val pageTransition = LocalPageTransition.current
     val readingUiState = viewModel.readingUiState.collectAsStateValue()
     val readerState = viewModel.readerStateStateFlow.collectAsStateValue()
     val boldCharacters = LocalReadingBoldCharacters.current
@@ -296,48 +333,25 @@ fun ReadingPage(
                             val direction =
                                 when {
                                     initialState.nextArticle?.articleId == targetState.articleId ->
-                                        UPWARD
+                                        PageMotionDirection.Upward
                                     initialState.previousArticle?.articleId ==
-                                        targetState.articleId -> DOWNWARD
-                                    initialState.articleId == targetState.articleId -> {
-                                        when (targetState.content) {
-                                            is ReaderState.Description -> DOWNWARD
-                                            else -> UPWARD
-                                        }
-                                    }
-
-                                    else -> UPWARD
+                                        targetState.articleId -> PageMotionDirection.Downward
+                                    initialState.articleId != targetState.articleId ->
+                                        PageMotionDirection.Upward
+                                    else -> null
                                 }
-                            val exit = 100
-                            val enter = exit * 2
-                            (slideInVertically(
-                                initialOffsetY = { (it * 0.2f * direction).toInt() },
-                                animationSpec =
-                                    spring(
-                                        dampingRatio = .9f,
-                                        stiffness = Spring.StiffnessLow,
-                                        visibilityThreshold = IntOffset.VisibilityThreshold,
-                                    ),
-                            ) +
-                                fadeIn(
-                                    tween(
-                                        delayMillis = exit,
-                                        durationMillis = enter,
-                                        easing = LinearOutSlowInEasing,
-                                    )
-                                )) togetherWith
-                                (slideOutVertically(
-                                    targetOffsetY = { (it * -0.2f * direction).toInt() },
-                                    animationSpec =
-                                        spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessLow,
-                                            visibilityThreshold = IntOffset.VisibilityThreshold,
-                                        ),
-                                ) +
-                                    fadeOut(
-                                        tween(durationMillis = exit, easing = FastOutLinearInEasing)
-                                    ))
+                            if (direction == null) {
+                                // Loading, description/full-content changes are not page switches.
+                                contentLoadTransition(
+                                    if (targetState.content is ReaderState.Description) -1 else 1
+                                )
+                            } else {
+                                pageTransition.pageMotion(
+                                    direction,
+                                    horizontal = false,
+                                    preserveReaderSpring = true,
+                                )
+                            }
                         },
                         label = "",
                     ) {

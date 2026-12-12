@@ -38,6 +38,7 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
+import me.ash.reader.infrastructure.preference.LocalPageTransition
 import me.ash.reader.ui.component.reader.ExpandedContentWidth
 import me.ash.reader.ui.component.reader.LocalTextContentWidth
 import me.ash.reader.ui.component.reader.MediumContentWidth
@@ -61,6 +62,7 @@ fun ArticleListReaderPage(
 ) {
 
     val scope = rememberCoroutineScope()
+    val pageTransition = LocalPageTransition.current
 
     val backBehavior = BackNavigationBehavior.PopUntilScaffoldValueChange
 
@@ -131,8 +133,10 @@ fun ArticleListReaderPage(
                 }
             }
             AnimatedPane(
-                enterTransition = motionDataProvider.calculateEnterTransition(paneRole),
-                exitTransition = motionDataProvider.calculateExitTransition(paneRole),
+                enterTransition =
+                    motionDataProvider.calculateEnterTransition(paneRole, pageTransition),
+                exitTransition =
+                    motionDataProvider.calculateExitTransition(paneRole, pageTransition),
             ) {
                 CompositionLocalProvider(
                     LocalBackgroundTextMeasurementExecutor provides
@@ -160,8 +164,10 @@ fun ArticleListReaderPage(
         },
         detailPane = {
             AnimatedPane(
-                enterTransition = motionDataProvider.calculateEnterTransition(paneRole),
-                exitTransition = motionDataProvider.calculateExitTransition(paneRole),
+                enterTransition =
+                    motionDataProvider.calculateEnterTransition(paneRole, pageTransition),
+                exitTransition =
+                    motionDataProvider.calculateExitTransition(paneRole, pageTransition),
             ) {
                 val contentKey = navigator.currentDestination?.contentKey
                 LaunchedEffect(contentKey) {

@@ -1,35 +1,37 @@
 package me.ash.reader.ui.page.adaptive
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.layout.PaneMotion
 import androidx.compose.material3.adaptive.layout.PaneScaffoldMotionDataProvider
 import androidx.compose.material3.adaptive.layout.PaneScaffoldRole
 import androidx.compose.material3.adaptive.layout.calculateDefaultEnterTransition
 import androidx.compose.material3.adaptive.layout.calculateDefaultExitTransition
-import me.ash.reader.ui.motion.materialSharedAxisXIn
-import me.ash.reader.ui.motion.materialSharedAxisXOut
-
-private const val INITIAL_OFFSET_FACTOR = 0.10f
+import me.ash.reader.infrastructure.preference.PageTransitionPreference
+import me.ash.reader.ui.motion.PageMotionDirection
+import me.ash.reader.ui.motion.pageMotion
 
 @ExperimentalMaterial3AdaptiveApi
 internal fun <Role : PaneScaffoldRole> PaneScaffoldMotionDataProvider<Role>
-    .calculateEnterTransition(role: Role) =
+    .calculateEnterTransition(role: Role, pageTransition: PageTransitionPreference): EnterTransition =
     when (this[role].motion) {
         PaneMotion.EnterFromRight ->
-            materialSharedAxisXIn(initialOffsetX = { (it * INITIAL_OFFSET_FACTOR).toInt() })
+            pageTransition.pageMotion(PageMotionDirection.Forward).targetContentEnter
         PaneMotion.EnterFromLeft ->
-            materialSharedAxisXIn(initialOffsetX = { -(it * INITIAL_OFFSET_FACTOR).toInt() })
+            pageTransition.pageMotion(PageMotionDirection.Backward).targetContentEnter
         else -> calculateDefaultEnterTransition(role)
     }
 
 @ExperimentalMaterial3AdaptiveApi
 internal fun <Role : PaneScaffoldRole> PaneScaffoldMotionDataProvider<Role>.calculateExitTransition(
-    role: Role
-) =
+    role: Role,
+    pageTransition: PageTransitionPreference,
+): ExitTransition =
     when (this[role].motion) {
         PaneMotion.ExitToLeft ->
-            materialSharedAxisXOut(targetOffsetX = { -(it * INITIAL_OFFSET_FACTOR).toInt() })
+            pageTransition.pageMotion(PageMotionDirection.Forward).initialContentExit
         PaneMotion.ExitToRight ->
-            materialSharedAxisXOut(targetOffsetX = { (it * INITIAL_OFFSET_FACTOR).toInt() })
+            pageTransition.pageMotion(PageMotionDirection.Backward).initialContentExit
         else -> calculateDefaultExitTransition(role)
     }

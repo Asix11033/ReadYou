@@ -358,4 +358,12 @@
     <string name="back_to_reading">返回阅读处</string>
     <string name="back_to_reading_label">返回「%1$s」</string>
     <string name="reading_returned">已返回阅读处</string>
+    <string name="page_transition">页面切换动效</string>
+    <string name="page_transition_desc">选择页面切换时的动效</string>
+    <string name="page_transition_shared_axis">共享轴位移（当前）</string>
+    <string name="page_transition_expressive">强调式滑动</string>
+    <string name="page_transition_vertical">纵向共享轴</string>
+    <string name="page_transition_fade_through">淡入淡出缩放</string>
+    <string name="page_transition_fade">淡入淡出</string>
+    <string name="page_transition_none">无动效</string>
 </resources>
