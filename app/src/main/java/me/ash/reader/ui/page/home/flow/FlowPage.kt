@@ -14,6 +14,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -149,6 +150,13 @@ fun FlowPage(
     val filterUiState = pagerData.filterState
 
     val listState = rememberSaveable(pagerData, saver = LazyListState.Saver) { LazyListState(0, 0) }
+
+    // 用户是否按住列表拖动过。用于区分「用户自己滑」与「列表自己动」：
+    // 恢复位置、后台同步插入文章后的回顶、返回列表时的定位都是程序性滚动，
+    // 它们同样会让 isScrollInProgress 变 true 再变 false，不能算作「用户看过」。
+    // collectIsDraggedAsState 只在手指按在列表上时为 true，且必须在这里（组合顶层）调用。
+    // 保留 State 本身（而不是 by 解构出的值），下面要在协程里读实时值。
+    val isListDragged = listState.interactionSource.collectIsDraggedAsState()
 
     val isTopBarElevated = topBarTonalElevation.value > 0
     val scrolledTopBarContainerColor =
@@ -545,58 +553,64 @@ fun FlowPage(
                     val filterState = flowUiState.pagerData.filterState
                     val pagingItems = pager.collectAsLazyPagingItems().also { pagingItems = it }
 
-                    // 记录本列表实例中真正进入过视口的文章。
-                    // 列表位置是按索引保存/恢复的：后台同步在顶部插入新文章、或已读文章落库后
-                    // 列表前移，都会让「第一个可见文章之上」多出用户从没看过的文章。
-                    // 只允许标记实际显示过的文章，位置恢复本身不算「看过」。
-                    val seenArticleIds = remember(pager) { mutableSetOf<String>() }
-
-                    LaunchedEffect(pager) {
-                        snapshotFlow { listState.layoutInfo.visibleItemsInfo }.collect { visible ->
-                            visible.forEach { info ->
-                                if (info.contentType == CONTENT_TYPE_ARTICLE) {
-                                    (info.key as? String)?.let { seenArticleIds.add(it) }
-                                }
-                            }
-                        }
-                    }
-
                     if (markAsReadOnScroll && filterState.filter.isUnread()) {
-                        // pager 也要作为 key：切换筛选会重建 seenArticleIds，
-                        // 否则本协程仍持有旧集合。
-                        LaunchedEffect(pager, listState.isScrollInProgress) {
-                            if (!listState.isScrollInProgress) {
-                                val firstItemKey =
-                                    listState.layoutInfo.visibleItemsInfo
-                                        .firstOrNull { it.contentType == CONTENT_TYPE_ARTICLE }
-                                        ?.key
-                                val items = mutableListOf<ArticleWithFeed>()
-                                var found = false
-                                val itemCount = pagingItems.itemCount
-                                for (index in 0 until itemCount) {
-                                    pagingItems.peek(index).let {
-                                        if (it is ArticleFlowItem.Article) {
-                                            if (it.articleWithFeed.article.id == firstItemKey) {
-                                                found = true
-                                                break
+                        // 滚动标记已读：用户自己拖动列表、滑停后，把这次滑动中「已经滑到
+                        // 视口上方」的文章标为已读。
+                        //
+                        // 旧实现有两个致命假设：
+                        // 1. 它在首次组合就会执行一次（此时 isScrollInProgress 恒为 false），
+                        //    把「当前第一个可见文章之上的全部文章」一次标成已读；
+                        // 2. 它把任何 isScrollInProgress 由 true 变 false 都当成用户滑停，
+                        //    而恢复列表位置（索引可能已失效、被夹到列表末尾）、后台同步在顶部
+                        //    插入新文章、返回列表时定位、同步后回顶，都是程序性滚动。
+                        // 两者叠加就是「切后台再打开，整批未读全没了」。
+                        //
+                        // 新实现只认一件事：这次滚动会话是不是由手指拖动发起的
+                        // （isListDragged 只在用户按住列表拖动时为 true）。位置恢复、
+                        // 程序性滚动、只轻点不滑动，都不会标任何文章。
+                        LaunchedEffect(pager) {
+                            var wasScrolling = false
+                            var sessionStartedByDrag = false
+
+                            snapshotFlow {
+                                    listState.isScrollInProgress to
+                                        listState.firstVisibleItemIndex
+                                }
+                                .collect { (scrolling, firstVisibleIndex) ->
+                                    if (scrolling) {
+                                        if (!wasScrolling) {
+                                            sessionStartedByDrag = isListDragged.value
+                                        }
+                                        wasScrolling = true
+                                    } else {
+                                        if (wasScrolling && sessionStartedByDrag) {
+                                            // 只到当前首可见项为止：正在看的条目不动，
+                                            // 避免标记后列表在手指下跳动。
+                                            val upTo =
+                                                minOf(firstVisibleIndex, pagingItems.itemCount)
+                                            val unread = mutableListOf<ArticleWithFeed>()
+                                            for (index in 0 until upTo) {
+                                                val item = pagingItems.peek(index)
+                                                if (
+                                                    item is ArticleFlowItem.Article &&
+                                                        viewModel.diffMapHolder.checkIfUnread(
+                                                            item.articleWithFeed
+                                                        )
+                                                ) {
+                                                    unread.add(item.articleWithFeed)
+                                                }
                                             }
-                                            if (
-                                                seenArticleIds.contains(
-                                                    it.articleWithFeed.article.id
+                                            if (unread.isNotEmpty()) {
+                                                viewModel.diffMapHolder.updateDiff(
+                                                    articleWithFeed = unread.toTypedArray(),
+                                                    isUnread = false,
                                                 )
-                                            ) {
-                                                items.add(it.articleWithFeed)
                                             }
                                         }
+                                        wasScrolling = false
+                                        sessionStartedByDrag = false
                                     }
                                 }
-                                if (items.isNotEmpty() && found) {
-                                    viewModel.diffMapHolder.updateDiff(
-                                        articleWithFeed = items.toTypedArray(),
-                                        isUnread = false,
-                                    )
-                                }
-                            }
                         }
                     }
 
